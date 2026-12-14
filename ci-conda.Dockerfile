@@ -232,7 +232,7 @@ PACKAGES_TO_INSTALL=(
   'git>=2.52.0'
   'jq>=1.8.1'
   'packaging>=25.0'
-  'rapids-dependency-file-generator==1.*,>=1.22'
+  'rapids-dependency-file-generator==1.*,>=1.23'
   'rattler-build>=0.76.1'
 )
 
