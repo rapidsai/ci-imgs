@@ -107,29 +107,30 @@ def compute_matrix($input):
 # test coverage and are built by the regular publication workflow.
 # Candidates build with a single Python version (3.12) for both Conda and
 # wheels. Keep publication images until shared CI callers migrate.
-# Release builds run in the newest CUDA of each major version, so candidates
-# build only those; an older minor would be built and verified with no release
-# build running in it. A build that needs another image fails at generation.
+# Release builds run in the CUDA versions shared-workflows' release branch pins
+# for conda and wheel builds, which can lag the newest image published here (26.12
+# publishes 13.5.0 but builds in 13.4.3). Candidates build exactly those, and each
+# must be in matrix.yaml; a build that needs another image fails at generation.
+# Update this list when shared-workflows moves its build CUDA versions.
 def candidate_python_version: "3.12";
 
-def cuda_version_key: split(".") | map(tonumber);
-
-def newest_cuda_per_major:
-  group_by([.IMAGE_REPO, (.CUDA_VER | split(".")[0])]) |
-  map((map(.CUDA_VER | cuda_version_key) | max) as $newest |
-      .[] | select((.CUDA_VER | cuda_version_key) == $newest));
+def candidate_cuda_versions: ["12.9.2", "13.4.3"];
 
 def compute_candidate_matrix($input):
   (if ($input.PYTHON_VER | index(candidate_python_version)) == null
    then error("PYTHON_VER does not include candidate Python " + candidate_python_version)
    else candidate_python_version end) as $python |
-  compute_base_matrix($input) |
+  (candidate_cuda_versions[] as $cuda |
+   if ($input.CUDA_VER | index($cuda)) == null
+   then error("CUDA_VER does not include candidate CUDA " + $cuda)
+   else empty end) ,
+  (compute_base_matrix($input) |
   [.include[] | select(.IMAGE_REPO != "citestwheel" and .LINUX_VER == "rockylinux8") |
-    select(.PYTHON_VER == $python)] |
-  newest_cuda_per_major as $kept |
-  {include: [.[] | select(IN($kept[])) |
+    select(.PYTHON_VER == $python) |
+    select(.CUDA_VER | IN(candidate_cuda_versions[]))] |
+  {include: [.[] |
     . as $variant | .ARCHES[] as $arch |
-    $variant + {ARCH: $arch} | del(.ARCHES)]};
+    $variant + {ARCH: $arch} | del(.ARCHES)]});
 
 # The images a candidate image row builds FROM, by build argument, as tags. The release planner calls this at the
 # frozen ci-imgs commit and records each tag's digest in the release train (candidate_image_bases); in candidate

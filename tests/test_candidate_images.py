@@ -10,6 +10,8 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+# The CUDA versions shared-workflows release/26.12 builds conda packages and wheels in.
+RELEASE_BUILD_CUDA = {"12.9.2", "13.4.3"}
 
 
 def test_candidate_matrix_preserves_package_build_os_and_defers_test_images():
@@ -64,22 +66,8 @@ def test_candidate_matrix_preserves_package_build_os_and_defers_test_images():
         and row["LINUX_VER"] == "rockylinux8"
         and row["PYTHON_VER"] == "3.12"
     ]
-    newest = {
-        (row["IMAGE_REPO"], row["CUDA_VER"].split(".")[0]): max(
-            (
-                other["CUDA_VER"]
-                for other in build_rows
-                if other["IMAGE_REPO"] == row["IMAGE_REPO"]
-                and other["CUDA_VER"].split(".")[0] == row["CUDA_VER"].split(".")[0]
-            ),
-            key=lambda version: tuple(int(part) for part in version.split(".")),
-        )
-        for row in build_rows
-    }
     assert candidate_rows == [
-        row
-        for row in build_rows
-        if row["CUDA_VER"] == newest[(row["IMAGE_REPO"], row["CUDA_VER"].split(".")[0])]
+        row for row in build_rows if row["CUDA_VER"] in RELEASE_BUILD_CUDA
     ]
     assert len(candidate_rows) < len(production_rows)
     assert all(row["IMAGE_REPO"] != "citestwheel" for row in candidate_rows)
@@ -102,7 +90,7 @@ def test_candidate_matrix_preserves_package_build_os_and_defers_test_images():
             for row in production_rows
             if row["IMAGE_REPO"] == image_repo
             and row["PYTHON_VER"] == "3.12"
-            and row["CUDA_VER"] == newest[(image_repo, row["CUDA_VER"].split(".")[0])]
+            and row["CUDA_VER"] in RELEASE_BUILD_CUDA
         }
     assert {row["ARCH"] for row in candidate_rows} == {"amd64", "arm64"}
 
@@ -135,21 +123,28 @@ def test_candidate_images_only_use_python_3_12():
     assert {row["PYTHON_VER"] for row in rows} == {"3.12"}
 
 
-def test_candidate_images_use_the_newest_cuda_of_each_major_version():
-    # Release builds run in the newest CUDA of each major version; older minors
-    # would be built and verified without any release build running in them.
+def test_candidate_images_use_only_the_release_build_cuda_versions():
+    # Release builds run in the CUDA versions shared-workflows pins, not the newest
+    # image ci-imgs publishes; a newer minor (13.5.0 on release/26.12) is not built.
     result = _candidate_rows(
-        ["3.12"], ["12.2.2", "12.9.2", "13.0.3", "13.10.0", "13.4.3"]
+        ["3.12"], ["12.2.2", "12.9.2", "13.0.3", "13.10.0", "13.4.3", "13.5.0"]
     )
     assert result.returncode == 0, result.stderr
     rows = json.loads(result.stdout)["include"]
     assert {(row["IMAGE_REPO"], row["CUDA_VER"]) for row in rows} == {
         ("ci-conda", "12.9.2"),
-        ("ci-conda", "13.10.0"),
+        ("ci-conda", "13.4.3"),
         ("ci-wheel", "12.9.2"),
-        ("ci-wheel", "13.10.0"),
+        ("ci-wheel", "13.4.3"),
     }
     assert {row["ARCH"] for row in rows} == {"amd64", "arm64"}
+
+
+def test_candidate_matrix_fails_when_a_release_build_cuda_is_missing():
+    result = _candidate_rows(["3.12"], ["12.9.2", "13.5.0"])
+    assert result.returncode != 0
+    assert "candidate CUDA 13.4.3" in result.stderr
+    assert result.stdout == ""
 
 
 def test_candidate_matrix_fails_without_python_3_12():
