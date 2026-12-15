@@ -102,7 +102,7 @@ def test_candidate_matrix_preserves_package_build_os_and_defers_test_images():
             for row in production_rows
             if row["IMAGE_REPO"] == image_repo
             and row["PYTHON_VER"] == "3.12"
-            and row["CUDA_VER"] in {"12.9.2", "13.4.3"}
+            and row["CUDA_VER"] == newest[(image_repo, row["CUDA_VER"].split(".")[0])]
         }
     assert {row["ARCH"] for row in candidate_rows} == {"amd64", "arm64"}
 
