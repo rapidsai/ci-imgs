@@ -74,7 +74,7 @@ def filter_excludes($entry; $excludes):
 def lists2dict($keys; $values):
   reduce range($keys | length) as $ind ({}; . + {($keys[$ind]): $values[$ind]});
 
-def compute_matrix($input):
+def compute_base_matrix($input):
   ($input.exclude // []) as $excludes |
   $input | del(.exclude) |
   keys_unsorted as $matrix_keys |
@@ -91,15 +91,20 @@ def compute_matrix($input):
     compute_arch(.) |
     compute_image_name(.) |
     compute_image_name_no_rapids_version(.) |
-    compute_cache_image_name(.) |
-    compute_pr_cache_image_name(.)
+    compute_cache_image_name(.)
   ] |
   {include: .};
+
+# Publication cache writes depend on the invoking repository/ref. Keep that
+# runtime context out of the shared, source-bound candidate planning contract.
+def compute_matrix($input):
+  compute_base_matrix($input) |
+  .include |= map(compute_pr_cache_image_name(.));
 
 # Single release-candidate contract for both the producer and train planner.
 # Test images are independent; only build images gate candidate release builds.
 def compute_candidate_matrix($input):
-  compute_matrix($input) |
+  compute_base_matrix($input) |
   {include: [.include[] | select(.IMAGE_REPO != "citestwheel") |
     . as $variant | .ARCHES[] as $arch |
     $variant + {ARCH: $arch} | del(.ARCHES)]};
