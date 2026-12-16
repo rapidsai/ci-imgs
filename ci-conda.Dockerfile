@@ -7,36 +7,27 @@ ARG CUDA_VER=notset
 ARG LINUX_VER=notset
 ARG MINIFORGE_VER=notset
 
-FROM condaforge/miniforge3:${MINIFORGE_VER} AS miniforge-upstream
+FROM mambaorg/micromamba:2.10.0 AS micromamba-upstream
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
-RUN \
-  --mount=type=bind,source=scripts,target=/tmp/build-scripts \
-<<EOF
+RUN micromamba config append channels conda-forge
+
+RUN micromamba install python=3.12 conda mamba
+
+RUN <<EOF
 # Ensure new files/dirs have group write permissions
 umask 002
-
-# install gha-tools for rapids-conda-retry
-/tmp/build-scripts/install-tools \
-  --gha-tools
 
 # set up pins that apply to all later solves
 #
 # * 'conda': avoid solves that downgrade conda, because they can put the environment into a hard-to-fix state
 #
+conda_pin=$(/opt/conda/bin/conda --version | cut -f2 -d ' ')
 mkdir -p /opt/conda/conda-meta
 cat > /opt/conda/conda-meta/pinned <<EOF_PINNED
-conda >=26.7
+conda >=${conda_pin}
 EOF_PINNED
-
-# update everything before other environment changes, to ensure mixing
-# an older conda with newer packages still works well
-#
-# NOTE: 'PATH' is set locally here (instead of 'ENV') because this target is just an intermediate
-#       build that files are copied out of.
-PATH="/opt/conda/bin:$PATH" \
-  rapids-conda-retry update --all -y -n base
 
 PATH="/opt/conda/bin:$PATH" \
   conda clean -aiptfy
@@ -96,7 +87,7 @@ usermod -g conda root
 EOF
 
 # Ownership & permissions based on https://docs.anaconda.com/anaconda/install/multi-user/#multi-user-anaconda-installation-on-linux
-COPY --from=miniforge-upstream --chown=root:conda --chmod=770 /opt/conda /opt/conda
+COPY --from=micromamba-upstream --chown=root:conda --chmod=770 /opt/conda /opt/conda
 
 RUN <<EOF
 # Ensure new files are created with group write access & setgid. See https://unix.stackexchange.com/a/12845
@@ -104,10 +95,6 @@ chmod g+ws /opt/conda
 
 # Ensure new files/dirs have group write permissions
 umask 002
-
-# force-reinstall 'conda' first, to clear out any files
-# left behind from updates
-rapids-conda-retry install -y -n base --force-reinstall 'conda>=26.5.0'
 
 # PYTHON_VERSION may end in "t" for free-threaded builds (e.g. 3.15t)
 PYTHON_VERSION_NUMERIC=${PYTHON_VERSION%t}
@@ -124,7 +111,7 @@ else
 fi
 
 # install expected Python version into a separate environment (to be activated as default)
-rapids-conda-retry create -y -n rapids "python>=${PYTHON_VERSION_NUMERIC},<${PYTHON_UPPER_BOUND}=*_${PYTHON_ABI_TAG}"
+rapids-conda-retry create -y -n rapids "python>=${PYTHON_VERSION_NUMERIC},<${PYTHON_UPPER_BOUND}=*_${PYTHON_ABI_TAG}" -c conda-forge
 
 if [[ "$LINUX_VER" == "rockylinux"* ]]; then
   dnf install -y findutils
