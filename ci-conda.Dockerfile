@@ -5,19 +5,30 @@
 
 ARG CUDA_VER=notset
 ARG LINUX_VER=notset
-ARG MINIFORGE_VER=notset
+ARG MICROMAMBA_VER=notset
+ARG CONDA_VER=notset
 
-FROM mambaorg/micromamba:2.10.0 AS micromamba-upstream
+FROM mambaorg/micromamba:${MICROMAMBA_VER} AS micromamba-upstream
+
+ENV CONDA_VERSION=${CONDA_VER}
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
-RUN micromamba config append channels conda-forge
+USER root
 
-RUN micromamba install python=3.12 conda mamba
-
-RUN <<EOF
+RUN \
+  --mount=type=bind,source=scripts,target=/tmp/build-scripts \
+<<EOF
 # Ensure new files/dirs have group write permissions
 umask 002
+
+# install gha-tools for rapids-conda-retry
+/tmp/build-scripts/install-tools \
+  --gha-tools
+
+micromamba config append channels conda-forge
+
+rapids-retry --quiet micromamba install python=3.12 conda=${CONDA_VERSION} mamba
 
 # set up pins that apply to all later solves
 #

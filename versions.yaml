@@ -8,10 +8,12 @@ CODECOV_VER: 11.3.2
 YQ_VER: 4.54.3
 # renovate: datasource=github-releases depName=aws/aws-cli
 AWS_CLI_VER: 2.28.1
-# renovate: datasource=docker depName=condaforge/miniforge3 versioning=docker
-MINIFORGE_VER: 26.9.4-0
+# renovate: datasource=github-releases depName=mamba-org/mamba
+MICROMAMBA_VER: 2.10.0
 # renovate: datasource=github-releases depName=rapidsai/sccache
 SCCACHE_VER: 0.18.0-rapids.16
+# renovate: datasource=github-releases depName=conda/conda
+CONDA_VER: 26.11.0
 
 # renovate: datasource=github-releases depName=astral-sh/uv
 UV_VER: 0.13.9
