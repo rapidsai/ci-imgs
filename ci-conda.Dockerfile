@@ -25,9 +25,10 @@ umask 002
 #
 # * 'conda': avoid solves that downgrade conda, because they can put the environment into a hard-to-fix state
 #
+conda_pin=$(/opt/conda/bin/conda --version | cut -f2 -d ' ')
 mkdir -p /opt/conda/conda-meta
 cat > /opt/conda/conda-meta/pinned <<EOF_PINNED
-conda >=26.7
+conda >=${conda_pin}
 EOF_PINNED
 
 # update everything before other environment changes, to ensure mixing
@@ -107,7 +108,7 @@ umask 002
 
 # force-reinstall 'conda' first, to clear out any files
 # left behind from updates
-rapids-conda-retry install -y -n base --force-reinstall 'conda>=26.5.0'
+rapids-conda-retry install -y -n base --force-reinstall conda
 
 # PYTHON_VERSION may end in "t" for free-threaded builds (e.g. 3.15t)
 PYTHON_VERSION_NUMERIC=${PYTHON_VERSION%t}
