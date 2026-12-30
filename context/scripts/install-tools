@@ -53,7 +53,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-TOOL_INSTALL_DIR="/usr/local/bin"
+TOOL_INSTALL_DIR="${TOOL_INSTALL_DIR:-/usr/local/bin}"
 
 # avoid leaking apt-get install'd packages out of this script
 PACKAGES_TO_INSTALL=()
@@ -84,7 +84,19 @@ fi
 # install gha-tools first, as other things below depend on it
 if (( gha_tools_flag == 1 )); then
   echo "installing 'gha-tools'"
-  wget -q https://github.com/rapidsai/gha-tools/releases/latest/download/tools.tar.gz -O - | tar -xz -C "${TOOL_INSTALL_DIR}"
+  if [[ -n "${GHA_TOOLS_CANDIDATE_REVISION:-}" ]]; then
+    # A release build ships the commit its release records, staged by ci/stage-candidate-gha-tools.sh
+    candidate_tools="$(dirname "${BASH_SOURCE[0]}")/candidate-gha-tools"
+    if [[ "$(cat "${candidate_tools}/revision.txt")" != "${GHA_TOOLS_CANDIDATE_REVISION}" ]]; then
+      echo 'Candidate gha-tools archive has the wrong revision' >&2
+      exit 1
+    fi
+    printf '%s  %s\n' "$(cat "${candidate_tools}/sha256.txt")" "${candidate_tools}/tools.tar.gz" | sha256sum --check --status
+    # git archive carries a tools/ prefix; release archives below are flat.
+    tar -xzf "${candidate_tools}/tools.tar.gz" --strip-components=1 -C "${TOOL_INSTALL_DIR}"
+  else
+    wget -q https://github.com/rapidsai/gha-tools/releases/latest/download/tools.tar.gz -O - | tar -xz -C "${TOOL_INSTALL_DIR}"
+  fi
   echo "done installing 'gha-tools' to '${TOOL_INSTALL_DIR}'"
 fi
 

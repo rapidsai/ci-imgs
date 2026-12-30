@@ -6,8 +6,13 @@
 ARG CUDA_VER=notset
 ARG LINUX_VER=notset
 ARG MINIFORGE_VER=notset
+ARG MINIFORGE_BASE_IMAGE=condaforge/miniforge3:${MINIFORGE_VER}
+ARG CUDA_BASE_IMAGE=nvidia/cuda:${CUDA_VER}-base-${LINUX_VER}
 
-FROM condaforge/miniforge3:${MINIFORGE_VER} AS miniforge-upstream
+FROM ${MINIFORGE_BASE_IMAGE} AS miniforge-upstream
+
+# Set only by release builds, which install the gha-tools commit their release records
+ARG GHA_TOOLS_CANDIDATE_REVISION=""
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
@@ -43,8 +48,9 @@ PATH="/opt/conda/bin:$PATH" \
   conda clean -aiptfy
 EOF
 
-FROM nvidia/cuda:${CUDA_VER}-base-${LINUX_VER} AS ci-conda
+FROM ${CUDA_BASE_IMAGE} AS ci-conda
 
+ARG GHA_TOOLS_CANDIDATE_REVISION=""
 ARG CONDA_ARCH=notset
 ARG CUDA_VER=notset
 ARG DEBIAN_FRONTEND=noninteractive
@@ -316,6 +322,8 @@ CMD ["/bin/bash"]
 # Always refresh the shipped tools last. CI disables caching only for this stage,
 # allowing all image-construction stages above to reuse their cached results.
 FROM ci-conda AS gha-tools-update
+
+ARG GHA_TOOLS_CANDIDATE_REVISION=""
 
 RUN \
   --mount=type=bind,source=scripts,target=/tmp/build-scripts \
