@@ -1,6 +1,10 @@
 #!/bin/bash
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+
+# Put the gha-tools commit that a RAPIDS release records into the Docker build context, for context/scripts/install-tools.
+# Nothing in this repository calls this. The release workflow ci-images-build-release.yaml in rapidsai/shared-workflows
+# does, before it builds an image. Nightly and PR builds skip it and install the latest gha-tools release.
 set -euo pipefail
 
 : "${RAPIDS_RELEASE_CANDIDATE_TRAIN_FILE:?Frozen train file is required}"
