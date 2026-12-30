@@ -9,8 +9,18 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-# The CUDA versions shared-workflows release/26.12 builds conda packages and wheels in.
+# What a release passes: the images its packages build in, from shared-workflows' matrix.yaml.
 RELEASE_BUILD_CUDA = {"12.9.2", "13.4.3"}
+
+
+def _versions(*cuda_versions, python="3.12", linux="rockylinux8"):
+    return [
+        {"CUDA_VER": cuda, "LINUX_VER": linux, "PYTHON_VER": python}
+        for cuda in cuda_versions
+    ]
+
+
+CANDIDATE_IMAGE_VERSIONS = json.dumps(_versions("12.9.2", "13.4.3"))
 
 
 def test_candidate_matrix_preserves_package_build_os_and_defers_test_images():
@@ -19,6 +29,7 @@ def test_candidate_matrix_preserves_package_build_os_and_defers_test_images():
         "RAPIDS_VERSION_MAJOR_MINOR": "26.12",
         "BUILD_TYPE": "branch",
         "GITHUB_REF": "refs/heads/main",
+        "CANDIDATE_IMAGE_VERSIONS": CANDIDATE_IMAGE_VERSIONS,
     }
     production = subprocess.run(
         ["yq", "-o", "json", "matrix.yaml"],
@@ -94,13 +105,17 @@ def test_candidate_matrix_preserves_package_build_os_and_defers_test_images():
     assert {row["ARCH"] for row in candidate_rows} == {"amd64", "arm64"}
 
 
-def _candidate_rows(python_versions, cuda_versions=None):
-    matrix = yaml.safe_load((ROOT / "matrix.yaml").read_text())
-    matrix["PYTHON_VER"] = python_versions
-    if cuda_versions is not None:
-        matrix["CUDA_VER"] = cuda_versions
+def _candidate_rows(versions, **published):
+    matrix = yaml.safe_load((ROOT / "matrix.yaml").read_text()) | published
     return subprocess.run(
-        ["jq", "-c", 'include "ci/compute-matrix"; compute_candidate_matrix(.)'],
+        [
+            "jq",
+            "-c",
+            "--argjson",
+            "versions",
+            json.dumps(versions),
+            'include "ci/compute-matrix"; compute_candidate_matrix(.; $versions)',
+        ],
         input=json.dumps(matrix),
         cwd=ROOT,
         env={
@@ -114,42 +129,111 @@ def _candidate_rows(python_versions, cuda_versions=None):
     )
 
 
-def test_candidate_images_only_use_python_3_12():
-    result = _candidate_rows(["3.10", "3.12", "3.13", "3.15t"])
-    assert result.returncode == 0
-    rows = json.loads(result.stdout)["include"]
-    assert {row["IMAGE_REPO"] for row in rows} == {"ci-conda", "ci-wheel"}
-    assert {row["PYTHON_VER"] for row in rows} == {"3.12"}
-
-
-def test_candidate_images_use_only_the_release_build_cuda_versions():
-    # Release builds run in the CUDA versions shared-workflows pins, not the newest
-    # image ci-imgs publishes; a newer minor (13.5.0 on release/26.12) is not built.
+def test_candidate_images_are_exactly_the_versions_asked_for():
+    # Packages can build in an older CUDA minor than the newest one published here.
     result = _candidate_rows(
-        ["3.12"], ["12.2.2", "12.9.2", "13.0.3", "13.10.0", "13.4.3", "13.5.0"]
+        _versions("12.9.2", "13.4.3"),
+        PYTHON_VER=["3.10", "3.12", "3.13", "3.15t"],
+        CUDA_VER=["12.2.2", "12.9.2", "13.0.3", "13.4.3", "13.5.0"],
     )
     assert result.returncode == 0, result.stderr
     rows = json.loads(result.stdout)["include"]
-    assert {(row["IMAGE_REPO"], row["CUDA_VER"]) for row in rows} == {
-        ("ci-conda", "12.9.2"),
-        ("ci-conda", "13.4.3"),
-        ("ci-wheel", "12.9.2"),
-        ("ci-wheel", "13.4.3"),
+    assert {
+        (row["IMAGE_REPO"], row["CUDA_VER"], row["PYTHON_VER"], row["LINUX_VER"])
+        for row in rows
+    } == {
+        (image, cuda, "3.12", "rockylinux8")
+        for image in ("ci-conda", "ci-wheel")
+        for cuda in ("12.9.2", "13.4.3")
     }
     assert {row["ARCH"] for row in rows} == {"amd64", "arm64"}
+    assert len(rows) == 8
 
 
-def test_candidate_matrix_fails_when_a_release_build_cuda_is_missing():
-    result = _candidate_rows(["3.12"], ["12.9.2", "13.5.0"])
+def test_candidate_images_follow_the_versions_without_a_change_here():
+    result = _candidate_rows(
+        _versions("13.5.0", python="3.13"),
+        PYTHON_VER=["3.12", "3.13"],
+        CUDA_VER=["13.4.3", "13.5.0"],
+    )
+    assert result.returncode == 0, result.stderr
+    rows = json.loads(result.stdout)["include"]
+    assert {(row["CUDA_VER"], row["PYTHON_VER"]) for row in rows} == {
+        ("13.5.0", "3.13")
+    }
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        _versions("13.99.0"),
+        _versions("13.4.3", python="3.99"),
+        _versions("13.4.3", linux="rockylinux99"),
+    ],
+)
+def test_candidate_matrix_fails_when_an_image_is_not_published(missing):
+    result = _candidate_rows(_versions("12.9.2") + missing)
     assert result.returncode != 0
-    assert "candidate CUDA 13.4.3" in result.stderr
+    assert "does not publish both build images" in result.stderr
+    assert missing[0]["CUDA_VER"] in result.stderr
     assert result.stdout == ""
 
 
-def test_candidate_matrix_fails_without_python_3_12():
-    result = _candidate_rows(["3.13", "3.14"])
+def test_candidate_matrix_fails_when_only_one_build_image_is_published():
+    matrix = yaml.safe_load((ROOT / "matrix.yaml").read_text())
+    wheel = next(
+        config
+        for config in matrix["CI_IMAGE_CONFIG"]
+        if config["IMAGE_REPO"] == "ci-wheel"
+    )
+    excluded = [{"CI_IMAGE_CONFIG": wheel}, {"IMAGE_REPO": "ci-wheel"}]
+    result = _candidate_rows(
+        _versions("13.4.3"), exclude=[*matrix.get("exclude", []), *excluded]
+    )
     assert result.returncode != 0
-    assert "candidate Python 3.12" in result.stderr
+    assert "does not publish both build images" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [
+        [],
+        {},
+        None,
+        ["13.4.3"],
+        [{"CUDA_VER": "13.4.3"}],
+        [{**_versions("13.4.3")[0], "ARCH": "amd64"}],
+        [{**_versions("13.4.3")[0], "PYTHON_VER": ""}],
+        [{**_versions("13.4.3")[0], "PYTHON_VER": 3.12}],
+    ],
+)
+def test_candidate_matrix_refuses_malformed_versions(versions):
+    result = _candidate_rows(versions)
+    assert result.returncode != 0
+    assert "candidate image version" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("value", [None, "", "not json"])
+def test_candidate_matrix_script_requires_the_versions(value):
+    environment = {
+        key: item
+        for key, item in os.environ.items()
+        if key != "CANDIDATE_IMAGE_VERSIONS"
+    }
+    environment["RAPIDS_VERSION_MAJOR_MINOR"] = "26.12"
+    if value is not None:
+        environment["CANDIDATE_IMAGE_VERSIONS"] = value
+    result = subprocess.run(
+        ["bash", "ci/compute-candidate-matrix.sh"],
+        cwd=ROOT,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
     assert result.stdout == ""
 
 
@@ -160,6 +244,7 @@ def test_candidate_planning_needs_no_github_cache_context():
         if key not in {"GITHUB_REPOSITORY", "GITHUB_REF", "CACHE_REF_HASH"}
     }
     environment["RAPIDS_VERSION_MAJOR_MINOR"] = "26.12"
+    environment["CANDIDATE_IMAGE_VERSIONS"] = CANDIDATE_IMAGE_VERSIONS
     command = ["bash", "ci/compute-candidate-matrix.sh"]
     planned = subprocess.check_output(command, cwd=ROOT, env=environment, text=True)
     dispatched = subprocess.check_output(
