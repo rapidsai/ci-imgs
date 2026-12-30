@@ -98,6 +98,21 @@ export IMAGE_REPO=citestwheel
 docker build $(ci/compute-build-args.sh) -f citestwheel.Dockerfile -t rapidsai/${IMAGE_REPO}:local context/
 ```
 
+## Release Builds
+
+RAPIDS releases build `ci-conda` and `ci-wheel` again, privately, in the workflow `ci-images-build-release.yaml` of
+[shared-workflows](https://github.com/rapidsai/shared-workflows). It calls these scripts at this repository's commit:
+
+- `ci/compute-candidate-matrix.sh` prints the images that package builds run in: Rocky Linux 8, one Python version and
+  the CUDA versions named in `ci/compute-matrix.jq`. Update that list when shared-workflows changes the CUDA versions it
+  builds packages with.
+- `ci/compute-build-args.sh` takes base images pinned by digest from `CANDIDATE_BASE_IMAGES` and refuses any other tag
+  than the ones this repository would use.
+- `ci/stage-candidate-gha-tools.sh` adds the `gha-tools` commit that the release records to the build context.
+
+The images published from here do not change: without those inputs they build from the same tags and install the latest
+`gha-tools`.
+
 ## Cleaning Up
 
 Every build first writes images to the https://hub.docker.com/r/rapidsai/staging repo on DockerHub,

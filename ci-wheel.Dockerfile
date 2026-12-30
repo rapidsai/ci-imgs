@@ -48,6 +48,8 @@ EOF
 ARG AWS_CLI_VER=notset
 ARG CPU_ARCH=notset
 ARG GH_CLI_VER=notset
+# Set only by release builds, which install the gha-tools commit their release records
+ARG GHA_TOOLS_CANDIDATE_REVISION=""
 ARG REAL_ARCH=notset
 ARG SCCACHE_VER=notset
 ARG UV_VER=notset
@@ -444,6 +446,8 @@ CMD ["/bin/bash"]
 # Always refresh the shipped tools last. CI disables caching only for this stage,
 # allowing all image-construction stages above to reuse their cached results.
 FROM output AS gha-tools-update
+
+ARG GHA_TOOLS_CANDIDATE_REVISION=""
 
 RUN \
   --mount=type=bind,source=scripts,target=/tmp/build-scripts \

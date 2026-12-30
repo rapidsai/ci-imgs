@@ -3,8 +3,11 @@
 
 ARG CUDA_VER=notset
 ARG LINUX_VER=notset
-FROM nvidia/cuda:${CUDA_VER}-base-${LINUX_VER} AS citestwheel
+ARG CUDA_BASE_IMAGE=nvidia/cuda:${CUDA_VER}-base-${LINUX_VER}
+FROM ${CUDA_BASE_IMAGE} AS citestwheel
 
+# Set only by release builds, which install the gha-tools commit their release records
+ARG GHA_TOOLS_CANDIDATE_REVISION=""
 ARG CONDA_ARCH=notset
 ARG CUDA_VER=notset
 ARG DEBIAN_FRONTEND=noninteractive
@@ -222,6 +225,8 @@ CMD ["/bin/bash"]
 # Always refresh the shipped tools last. CI disables caching only for this stage,
 # allowing all image-construction stages above to reuse their cached results.
 FROM citestwheel AS gha-tools-update
+
+ARG GHA_TOOLS_CANDIDATE_REVISION=""
 
 RUN \
   --mount=type=bind,source=scripts,target=/tmp/build-scripts \
